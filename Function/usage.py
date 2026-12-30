@@ -218,34 +218,43 @@ class DEF_CANVAS :
         self.DRAW.ellipse([(X - INNER) * SCALE , (Y - INNER) * SCALE , (X + INNER) * SCALE , (Y + INNER) * SCALE] , fill=BACK)
         return [(PART[0] , ANGLE + SIZE / 2 , PART[1]) for PART , (ANGLE , SIZE) in zip(PARTS , EDGES)]
 
-    def RING_LABELS(self , X , Y , RADIUS , LABELS , TOP , BOTTOM) :
-        """Write each text beside its part of the ring. LABELS : [(text , angle , color)]. Returns [(text , x , y , side)]"""
-        LINE_H , DONE = 30 , []
-        for SIDE in (1 , -1) :
-            ROWS = sorted((Y + (RADIUS + 14) * math.sin(math.radians(A)) , T , A , COLOR) for T , A , COLOR in LABELS if (math.cos(math.radians(A)) >= 0) == (SIDE == 1))
-            # texts that would touch become a group, and each group stays around its own parts
+    def RING_LABELS(self , X , Y , INNER , LABELS) :
+        """Write each text in the hole of the ring, near its own part and with a dot in its color.
+        LABELS : [(value , text , angle , color)]. Returns [(text , x1 , x2 , y)]"""
+        if len(LABELS) == 1 :
+            VALUE , TEXT , ANGLE , COLOR = LABELS[0]
+            self.TEXT(X , Y + 13 , TEXT , 36 , INK , "ms" , True)
+            return [(TEXT , X - self.LENGTH(TEXT , 36) / 2 , X + self.LENGTH(TEXT , 36) / 2 , Y)]
+        LINE_H , MOST , DONE = 29 , 5 , []
+        EDGE = (MOST - 1) / 2 * LINE_H
+        # the left and the right side have 5 lines each, the smallest ones above that are only in the list
+        SIDES = {1 : [] , -1 : []}
+        for LABEL in sorted(LABELS , reverse=True) :
+            SIDE = 1 if math.cos(math.radians(LABEL[2])) >= 0 else -1
+            if len(SIDES[SIDE]) < MOST :
+                SIDES[SIDE].append((math.sin(math.radians(LABEL[2])) * (INNER - 14) , LABEL))
+        for SIDE , ROWS in SIDES.items() :
+            ROWS.sort(key=lambda ROW : ROW[0])
+            # texts that would touch become a group, and each group stays near its own parts
             GROUPS = []
-            for ROW in ROWS :
-                GROUPS.append([ROW[0] , 1])
+            for HEIGHT , LABEL in ROWS :
+                GROUPS.append([HEIGHT , 1])
                 while len(GROUPS) > 1 and GROUPS[-2][0] + GROUPS[-2][1] * LINE_H > GROUPS[-1][0] :
                     (Y1 , N1) , (Y2 , N2) = GROUPS[-2:]
                     GROUPS[-2:] = [[(Y1 * N1 + (Y2 - N1 * LINE_H) * N2) / (N1 + N2) , N1 + N2]]
             HEIGHTS = [Y1 + I * LINE_H for Y1 , N1 in GROUPS for I in range(N1)]
-            # inside of the card
             for I in range(len(ROWS)) :
-                HEIGHTS[I] = max(HEIGHTS[I] , TOP if I == 0 else HEIGHTS[I - 1] + LINE_H)
+                HEIGHTS[I] = max(HEIGHTS[I] , -EDGE if I == 0 else HEIGHTS[I - 1] + LINE_H)
             for I in range(len(ROWS) - 1 , -1 , -1) :
-                HEIGHTS[I] = min(HEIGHTS[I] , BOTTOM if I == len(ROWS) - 1 else HEIGHTS[I + 1] - LINE_H)
-            for (OLD , TEXT , A , COLOR) , NEW in zip(ROWS , HEIGHTS) :
-                # outside of the ring at this height. The text is as high as 9 pixels up and down
-                NEAR = max(min(abs(NEW - 9 - Y) , abs(NEW + 9 - Y)) , 0) if abs(NEW - Y) > 9 else 0
-                AWAY = math.sqrt(max((RADIUS + 12) ** 2 - NEAR ** 2 , 0))
-                X2 = X + SIDE * max(AWAY , 8)
-                if abs(NEW - OLD) > 12 :
-                    EDGE = (X + (RADIUS + 2) * math.cos(math.radians(A)) , Y + (RADIUS + 2) * math.sin(math.radians(A)))
-                    self.DRAW.line((EDGE[0] * SCALE , EDGE[1] * SCALE , (X2 - SIDE * 4) * SCALE , NEW * SCALE) , fill=COLOR , width=round(1.5 * SCALE))
-                self.TEXT(X2 , NEW , TEXT , 24 , INK , "lm" if SIDE == 1 else "rm")
-                DONE.append((TEXT , X2 , NEW , SIDE))
+                HEIGHTS[I] = min(HEIGHTS[I] , EDGE if I == len(ROWS) - 1 else HEIGHTS[I + 1] - LINE_H)
+            for HEIGHT , (OLD , (VALUE , TEXT , ANGLE , COLOR)) in zip(HEIGHTS , ROWS) :
+                # as near to the ring as the round edge allows, for a line that is 20 pixels high
+                AWAY = math.sqrt((INNER - 9) ** 2 - (abs(HEIGHT) + 10) ** 2)
+                DOT , BEGIN = X + SIDE * (AWAY - 5) , X + SIDE * (AWAY - 16)
+                self.DRAW.ellipse([(DOT - 5) * SCALE , (Y + HEIGHT - 5) * SCALE , (DOT + 5) * SCALE , (Y + HEIGHT + 5) * SCALE] , fill=COLOR)
+                # the middle of the digits, not of the line
+                self.TEXT(BEGIN , Y + HEIGHT + 8 , TEXT , 22 , INK , "rs" if SIDE == 1 else "ls")
+                DONE.append((TEXT , *sorted((X + SIDE * AWAY , BEGIN - SIDE * self.LENGTH(TEXT , 22))) , Y + HEIGHT))
         return DONE
 
     def PNG(self) :
@@ -288,7 +297,7 @@ def DEF_DRAW_USAGE(TITLE , DATA , NOW , NOTE="") :
     CHART_Y = TILES_Y + 156 + GAP
     LIST_Y = CHART_Y + 500 + GAP
     # the list on the left, the donut chart on the right
-    LIST_X2 , RING_X1 = PAD + 580 , PAD + 580 + GAP
+    LIST_X2 , RING_X1 = PAD + 612 , PAD + 612 + GAP
     LIST_H = max(32 + 78 * len(USED) + (52 if IDLE else 8) , 372) if USED else 0
     HEIGHT = LIST_Y + LIST_H + (GAP if USED else 0) + 44
     C = DEF_CANVAS(HEIGHT)
@@ -389,9 +398,9 @@ def DEF_DRAW_USAGE(TITLE , DATA , NOW , NOTE="") :
         ZONE = min(LIST_H , 500)
         X , Y = (RING_X1 + WIDTH - PAD) / 2 , LIST_Y + ZONE / 2
         # in the order of the panel, like the columns, so neighbours keep different colors
-        PARTS = C.RING(X , Y , 102 , 40 , [(TOTALS[ID] , COLOR[ID]) for ID , NAME in DATA["nodes"] if TOTALS[ID]] , CARD)
+        PARTS = C.RING(X , Y , 166 , 32 , [(TOTALS[ID] , COLOR[ID]) for ID , NAME in DATA["nodes"] if TOTALS[ID]] , CARD)
         # very small parts are only in the list
-        C.RING_LABELS(X , Y , 102 , [(DEF_SIZE(VALUE) , ANGLE , PART) for VALUE , ANGLE , PART in PARTS if VALUE / TOTAL >= 0.01] , LIST_Y + 28 , LIST_Y + ZONE - 28)
+        C.RING_LABELS(X , Y , 134 , [(VALUE , DEF_SIZE(VALUE) , ANGLE , PART) for VALUE , ANGLE , PART in PARTS if VALUE / TOTAL >= 0.01])
 
     C.TEXT(PAD , HEIGHT - 22 , NOTE if TOTAL else "" , 24 , INK_SOFT)
     C.TEXT(WIDTH - PAD , HEIGHT - 22 , "Tehran time, " + NOW.astimezone(TEHRAN).strftime("%H:%M") , 24 , INK_SOFT , "rs")
