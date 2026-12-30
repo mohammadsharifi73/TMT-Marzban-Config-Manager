@@ -1,0 +1,8 @@
+# made on the server, some of them hold the bot token and the panel password
+venv/
+__pycache__/
+*.db
+*.session
+*.session-journal
+nohup.out
+*.pdf
