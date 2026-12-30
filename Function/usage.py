@@ -2,7 +2,7 @@ from Function.db import *
 from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from persiantools.jdatetime import JalaliDate
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 import requests , math , re
 
@@ -149,6 +149,8 @@ INK , INK_SOFT , LINE = "#efefef" , "#9c9c9c" , "#303030"
 # one color per node, in the order of the panel. It does not change with the time range.
 COLORS = ["#338ced" , "#e76624" , "#00a888" , "#d28e05" , "#e24d8b" , "#0aac23" , "#9887ef" , "#eb6263"]
 OTHER = "#6b6b6b"
+# the amounts on the donut are white, with a thin black line around them and a soft shadow
+SHADOW = 0.75
 
 
 class DEF_CANVAS :
@@ -218,7 +220,7 @@ class DEF_CANVAS :
         self.DRAW.ellipse([(X - INNER) * SCALE , (Y - INNER) * SCALE , (X + INNER) * SCALE , (Y + INNER) * SCALE] , fill=BACK)
         return [(PART[0] , ANGLE , SIZE , PART[1]) for PART , (ANGLE , SIZE) in zip(PARTS , EDGES)]
 
-    def RING_TEXT(self , X , Y , RADIUS , THICK , TEXT , START , ANGLE , COLOR) :
+    def RING_TEXT(self , X , Y , RADIUS , THICK , TEXT , START , ANGLE) :
         """Write a text inside its part of the ring : level if it fits, else turned along the part.
         Returns False if the part is too small."""
         MIDDLE , INNER = START + ANGLE / 2 , RADIUS - THICK
@@ -241,19 +243,25 @@ class DEF_CANVAS :
 
         # level if that is not much smaller, else turned
         for SIZE , LEVEL in [(N , True) for N in (24 , 23 , 22 , 21)] + [(N , False) for N in range(24 , 17 , -1)] + [(N , True) for N in (20 , 19 , 18)] :
-            W , H = self.LENGTH(TEXT , SIZE) + 2 , SIZE * 0.76
+            W , H = self.LENGTH(TEXT , SIZE) + 4 , SIZE * 0.80
             # a part gets wider to the outside, so a turned text sits near the outer edge
             AWAY = RADIUS - THICK / 2 if LEVEL else RADIUS - 9 - W / 2
             CX , CY , TURN = AWAY * UP[0] , AWAY * UP[1] , 0 if LEVEL else (MIDDLE + 90) % 180 - 90
             if FITS(CX , CY , W , H , TURN) :
-                FONT = self.FONT(SIZE , TEXT)
-                MASK = Image.new("L" , (round(W * SCALE) + 12 , SIZE * 2 * SCALE) , 0)
-                # the middle of the digits, not of the line
-                ImageDraw.Draw(MASK).text((MASK.width / 2 , MASK.height / 2 + SIZE * 0.355 * SCALE) , TEXT , font=FONT , fill=255 , anchor="ms" ,
-                    stroke_width=max(1 , round(SIZE * SCALE / 60)) , stroke_fill=255)
-                if TURN :
-                    MASK = MASK.rotate(-TURN , Image.BICUBIC , expand=True)
-                self.IMAGE.paste(COLOR , (round((X + CX) * SCALE - MASK.width / 2) , round((Y + CY) * SCALE - MASK.height / 2)) , MASK)
+                FONT , BOLD = self.FONT(SIZE , TEXT) , max(1 , round(SIZE * SCALE / 30))
+                def MASK(STROKE) :
+                    PICTURE = Image.new("L" , (round(W * SCALE) + 24 , SIZE * 2 * SCALE) , 0)
+                    # the middle of the digits, not of the line
+                    ImageDraw.Draw(PICTURE).text((PICTURE.width / 2 , PICTURE.height / 2 + SIZE * 0.355 * SCALE) , TEXT , font=FONT , fill=255 ,
+                        anchor="ms" , stroke_width=STROKE , stroke_fill=255)
+                    return PICTURE.rotate(-TURN , Image.BICUBIC , expand=True) if TURN else PICTURE
+                LETTERS , AROUND = MASK(BOLD) , MASK(BOLD + 1)
+                LEFT , TOP = round((X + CX) * SCALE - LETTERS.width / 2) , round((Y + CY) * SCALE - LETTERS.height / 2)
+                if SHADOW :
+                    SOFT = AROUND.filter(ImageFilter.GaussianBlur(1.6 * SCALE)).point(lambda V : min(255 , round(V * 1.5 * SHADOW)))
+                    self.IMAGE.paste("#000000" , (LEFT , TOP + round(1.5 * SCALE)) , SOFT)
+                self.IMAGE.paste("#000000" , (LEFT , TOP) , AROUND)
+                self.IMAGE.paste("#ffffff" , (LEFT , TOP) , LETTERS)
                 return True
         return False
 
@@ -401,7 +409,7 @@ def DEF_DRAW_USAGE(TITLE , DATA , NOW , NOTE="") :
         PARTS = C.RING(X , Y , 166 , 100 , [(TOTALS[ID] , COLOR[ID]) for ID , NAME in DATA["nodes"] if TOTALS[ID]] , CARD)
         # a part that is too small for its text is only in the list
         for VALUE , START_ANGLE , ANGLE , PART in PARTS :
-            C.RING_TEXT(X , Y , 166 , 100 , DEF_SIZE(VALUE) , START_ANGLE , ANGLE , PAGE if PART != OTHER else INK)
+            C.RING_TEXT(X , Y , 166 , 100 , DEF_SIZE(VALUE) , START_ANGLE , ANGLE)
 
     C.TEXT(PAD , HEIGHT - 22 , NOTE if TOTAL else "" , 24 , INK_SOFT)
     C.TEXT(WIDTH - PAD , HEIGHT - 22 , "Tehran time, " + NOW.astimezone(TEHRAN).strftime("%H:%M") , 24 , INK_SOFT , "rs")
