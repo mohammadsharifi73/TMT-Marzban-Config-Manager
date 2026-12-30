@@ -198,7 +198,7 @@ class DEF_CANVAS :
             self.DRAW.rounded_rectangle((X1 , Y1 , X2 , Y2) , RADIUS , fill=COLOR , corners=CORNERS)
 
     def RING(self , X , Y , RADIUS , THICK , PARTS , BACK) :
-        """A donut chart. PARTS : [(value , color)], clockwise from the top"""
+        """A donut chart. PARTS : [(value , color)], clockwise from the top. Returns [(value , middle angle , color)]"""
         TOTAL = sum(VALUE for VALUE , COLOR in PARTS)
         # too thin to be seen, it would only close the gap between its neighbours
         PARTS = [PART for PART in PARTS if 360 * PART[0] / TOTAL >= 0.7]
@@ -216,6 +216,37 @@ class DEF_CANVAS :
                 self.DRAW.line((X * SCALE , Y * SCALE , END[0] * SCALE , END[1] * SCALE) , fill=BACK , width=3 * SCALE)
         INNER = RADIUS - THICK
         self.DRAW.ellipse([(X - INNER) * SCALE , (Y - INNER) * SCALE , (X + INNER) * SCALE , (Y + INNER) * SCALE] , fill=BACK)
+        return [(PART[0] , ANGLE + SIZE / 2 , PART[1]) for PART , (ANGLE , SIZE) in zip(PARTS , EDGES)]
+
+    def RING_LABELS(self , X , Y , RADIUS , LABELS , TOP , BOTTOM) :
+        """Write each text beside its part of the ring. LABELS : [(text , angle , color)]. Returns [(text , x , y , side)]"""
+        LINE_H , DONE = 30 , []
+        for SIDE in (1 , -1) :
+            ROWS = sorted((Y + (RADIUS + 14) * math.sin(math.radians(A)) , T , A , COLOR) for T , A , COLOR in LABELS if (math.cos(math.radians(A)) >= 0) == (SIDE == 1))
+            # texts that would touch become a group, and each group stays around its own parts
+            GROUPS = []
+            for ROW in ROWS :
+                GROUPS.append([ROW[0] , 1])
+                while len(GROUPS) > 1 and GROUPS[-2][0] + GROUPS[-2][1] * LINE_H > GROUPS[-1][0] :
+                    (Y1 , N1) , (Y2 , N2) = GROUPS[-2:]
+                    GROUPS[-2:] = [[(Y1 * N1 + (Y2 - N1 * LINE_H) * N2) / (N1 + N2) , N1 + N2]]
+            HEIGHTS = [Y1 + I * LINE_H for Y1 , N1 in GROUPS for I in range(N1)]
+            # inside of the card
+            for I in range(len(ROWS)) :
+                HEIGHTS[I] = max(HEIGHTS[I] , TOP if I == 0 else HEIGHTS[I - 1] + LINE_H)
+            for I in range(len(ROWS) - 1 , -1 , -1) :
+                HEIGHTS[I] = min(HEIGHTS[I] , BOTTOM if I == len(ROWS) - 1 else HEIGHTS[I + 1] - LINE_H)
+            for (OLD , TEXT , A , COLOR) , NEW in zip(ROWS , HEIGHTS) :
+                # outside of the ring at this height. The text is as high as 9 pixels up and down
+                NEAR = max(min(abs(NEW - 9 - Y) , abs(NEW + 9 - Y)) , 0) if abs(NEW - Y) > 9 else 0
+                AWAY = math.sqrt(max((RADIUS + 12) ** 2 - NEAR ** 2 , 0))
+                X2 = X + SIDE * max(AWAY , 8)
+                if abs(NEW - OLD) > 12 :
+                    EDGE = (X + (RADIUS + 2) * math.cos(math.radians(A)) , Y + (RADIUS + 2) * math.sin(math.radians(A)))
+                    self.DRAW.line((EDGE[0] * SCALE , EDGE[1] * SCALE , (X2 - SIDE * 4) * SCALE , NEW * SCALE) , fill=COLOR , width=round(1.5 * SCALE))
+                self.TEXT(X2 , NEW , TEXT , 24 , INK , "lm" if SIDE == 1 else "rm")
+                DONE.append((TEXT , X2 , NEW , SIDE))
+        return DONE
 
     def PNG(self) :
         FILE = BytesIO()
@@ -257,7 +288,7 @@ def DEF_DRAW_USAGE(TITLE , DATA , NOW , NOTE="") :
     CHART_Y = TILES_Y + 156 + GAP
     LIST_Y = CHART_Y + 500 + GAP
     # the list on the left, the donut chart on the right
-    LIST_X2 , RING_X1 = PAD + 612 , PAD + 612 + GAP
+    LIST_X2 , RING_X1 = PAD + 580 , PAD + 580 + GAP
     LIST_H = max(32 + 78 * len(USED) + (52 if IDLE else 8) , 372) if USED else 0
     HEIGHT = LIST_Y + LIST_H + (GAP if USED else 0) + 44
     C = DEF_CANVAS(HEIGHT)
@@ -355,12 +386,12 @@ def DEF_DRAW_USAGE(TITLE , DATA , NOW , NOTE="") :
             C.TEXT(X1 , Y + 24 , C.FIT("No usage: " + ", ".join(IDLE) , 26 , X2 - X1) , 26 , INK_SOFT)
 
         C.BOX(RING_X1 , LIST_Y , WIDTH - PAD , LIST_Y + LIST_H , CARD , 20)
-        X , Y = (RING_X1 + WIDTH - PAD) / 2 , LIST_Y + min(LIST_H , 500) / 2
+        ZONE = min(LIST_H , 500)
+        X , Y = (RING_X1 + WIDTH - PAD) / 2 , LIST_Y + ZONE / 2
         # in the order of the panel, like the columns, so neighbours keep different colors
-        C.RING(X , Y , 156 , 52 , [(TOTALS[ID] , COLOR[ID]) for ID , NAME in DATA["nodes"] if TOTALS[ID]] , CARD)
-        VALUE , ID , NAME = USED[0]
-        C.TEXT(X , Y + 10 , f"{VALUE / TOTAL * 100:.0f}%" , 52 , INK , "ms" , True)
-        C.TEXT(X , Y + 48 , C.FIT(NAME , 26 , 170) , 26 , INK_SOFT , "ms")
+        PARTS = C.RING(X , Y , 102 , 40 , [(TOTALS[ID] , COLOR[ID]) for ID , NAME in DATA["nodes"] if TOTALS[ID]] , CARD)
+        # very small parts are only in the list
+        C.RING_LABELS(X , Y , 102 , [(DEF_SIZE(VALUE) , ANGLE , PART) for VALUE , ANGLE , PART in PARTS if VALUE / TOTAL >= 0.01] , LIST_Y + 28 , LIST_Y + ZONE - 28)
 
     C.TEXT(PAD , HEIGHT - 22 , NOTE if TOTAL else "" , 24 , INK_SOFT)
     C.TEXT(WIDTH - PAD , HEIGHT - 22 , "Tehran time, " + NOW.astimezone(TEHRAN).strftime("%H:%M") , 24 , INK_SOFT , "rs")
