@@ -59,7 +59,7 @@ def DEF_READ_EDIT_USERS(TEXT) :
     return USERS or None
 
 
-async def DEF_SEND_USAGE(client , CHATID , USERNAME , RANGE="1w") :
+async def DEF_SEND_USAGE(client , CHATID , USERNAME , RANGE="1d") :
     """Send the usage picture of a user, or of the nodes. The panel work and the drawing run in a thread."""
     PHOTO , TEXT = await asyncio.to_thread(DEF_USAGE_CARD , CHATID , USERNAME , RANGE)
     if PHOTO is None :
