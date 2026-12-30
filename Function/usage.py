@@ -149,9 +149,8 @@ INK , INK_SOFT , LINE = "#efefef" , "#9c9c9c" , "#303030"
 # one color per node, in the order of the panel. It does not change with the time range.
 COLORS = ["#338ced" , "#e76624" , "#00a888" , "#d28e05" , "#e24d8b" , "#0aac23" , "#9887ef" , "#eb6263"]
 OTHER = "#6b6b6b"
-# the amounts on the donut are white, with a thin black line around them
-# and a soft shadow to the bottom right : how dark it is, how soft and how far (in pixels)
-SHADOW , SHADOW_SOFT , SHADOW_FAR = 0.8 , 2.2 , 3
+# the amounts on the donut are white, with a thin black line around them and a soft shadow
+SHADOW = 0.75
 
 
 class DEF_CANVAS :
@@ -251,7 +250,7 @@ class DEF_CANVAS :
             if FITS(CX , CY , W , H , TURN) :
                 FONT , BOLD = self.FONT(SIZE , TEXT) , max(1 , round(SIZE * SCALE / 30))
                 def MASK(STROKE) :
-                    PICTURE = Image.new("L" , (round(W * SCALE) + 40 , SIZE * 2 * SCALE) , 0)
+                    PICTURE = Image.new("L" , (round(W * SCALE) + 24 , SIZE * 2 * SCALE) , 0)
                     # the middle of the digits, not of the line
                     ImageDraw.Draw(PICTURE).text((PICTURE.width / 2 , PICTURE.height / 2 + SIZE * 0.355 * SCALE) , TEXT , font=FONT , fill=255 ,
                         anchor="ms" , stroke_width=STROKE , stroke_fill=255)
@@ -259,8 +258,8 @@ class DEF_CANVAS :
                 LETTERS , AROUND = MASK(BOLD) , MASK(BOLD + 1)
                 LEFT , TOP = round((X + CX) * SCALE - LETTERS.width / 2) , round((Y + CY) * SCALE - LETTERS.height / 2)
                 if SHADOW :
-                    SOFT = AROUND.filter(ImageFilter.GaussianBlur(SHADOW_SOFT * SCALE)).point(lambda V : min(255 , round(V * 1.6 * SHADOW)))
-                    self.IMAGE.paste("#000000" , (LEFT + SHADOW_FAR * SCALE , TOP + SHADOW_FAR * SCALE) , SOFT)
+                    SOFT = AROUND.filter(ImageFilter.GaussianBlur(1.6 * SCALE)).point(lambda V : min(255 , round(V * 1.5 * SHADOW)))
+                    self.IMAGE.paste("#000000" , (LEFT , TOP + round(1.5 * SCALE)) , SOFT)
                 self.IMAGE.paste("#000000" , (LEFT , TOP) , AROUND)
                 self.IMAGE.paste("#ffffff" , (LEFT , TOP) , LETTERS)
                 return True
