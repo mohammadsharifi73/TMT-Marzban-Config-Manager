@@ -198,7 +198,7 @@ class DEF_CANVAS :
             self.DRAW.rounded_rectangle((X1 , Y1 , X2 , Y2) , RADIUS , fill=COLOR , corners=CORNERS)
 
     def RING(self , X , Y , RADIUS , THICK , PARTS , BACK) :
-        """A donut chart. PARTS : [(value , color)], clockwise from the top. Returns [(value , middle angle , color)]"""
+        """A donut chart. PARTS : [(value , color)], clockwise from the top. Returns [(value , start angle , size of the angle , color)]"""
         TOTAL = sum(VALUE for VALUE , COLOR in PARTS)
         # too thin to be seen, it would only close the gap between its neighbours
         PARTS = [PART for PART in PARTS if 360 * PART[0] / TOTAL >= 0.7]
@@ -216,46 +216,46 @@ class DEF_CANVAS :
                 self.DRAW.line((X * SCALE , Y * SCALE , END[0] * SCALE , END[1] * SCALE) , fill=BACK , width=3 * SCALE)
         INNER = RADIUS - THICK
         self.DRAW.ellipse([(X - INNER) * SCALE , (Y - INNER) * SCALE , (X + INNER) * SCALE , (Y + INNER) * SCALE] , fill=BACK)
-        return [(PART[0] , ANGLE + SIZE / 2 , PART[1]) for PART , (ANGLE , SIZE) in zip(PARTS , EDGES)]
+        return [(PART[0] , ANGLE , SIZE , PART[1]) for PART , (ANGLE , SIZE) in zip(PARTS , EDGES)]
 
-    def RING_LABELS(self , X , Y , INNER , LABELS) :
-        """Write each text in the hole of the ring, near its own part and with a dot in its color.
-        LABELS : [(value , text , angle , color)]. Returns [(text , x1 , x2 , y)]"""
-        if len(LABELS) == 1 :
-            VALUE , TEXT , ANGLE , COLOR = LABELS[0]
-            self.TEXT(X , Y + 13 , TEXT , 36 , INK , "ms" , True)
-            return [(TEXT , X - self.LENGTH(TEXT , 36) / 2 , X + self.LENGTH(TEXT , 36) / 2 , Y)]
-        LINE_H , MOST , DONE = 29 , 5 , []
-        EDGE = (MOST - 1) / 2 * LINE_H
-        # the left and the right side have 5 lines each, the smallest ones above that are only in the list
-        SIDES = {1 : [] , -1 : []}
-        for LABEL in sorted(LABELS , reverse=True) :
-            SIDE = 1 if math.cos(math.radians(LABEL[2])) >= 0 else -1
-            if len(SIDES[SIDE]) < MOST :
-                SIDES[SIDE].append((math.sin(math.radians(LABEL[2])) * (INNER - 14) , LABEL))
-        for SIDE , ROWS in SIDES.items() :
-            ROWS.sort(key=lambda ROW : ROW[0])
-            # texts that would touch become a group, and each group stays near its own parts
-            GROUPS = []
-            for HEIGHT , LABEL in ROWS :
-                GROUPS.append([HEIGHT , 1])
-                while len(GROUPS) > 1 and GROUPS[-2][0] + GROUPS[-2][1] * LINE_H > GROUPS[-1][0] :
-                    (Y1 , N1) , (Y2 , N2) = GROUPS[-2:]
-                    GROUPS[-2:] = [[(Y1 * N1 + (Y2 - N1 * LINE_H) * N2) / (N1 + N2) , N1 + N2]]
-            HEIGHTS = [Y1 + I * LINE_H for Y1 , N1 in GROUPS for I in range(N1)]
-            for I in range(len(ROWS)) :
-                HEIGHTS[I] = max(HEIGHTS[I] , -EDGE if I == 0 else HEIGHTS[I - 1] + LINE_H)
-            for I in range(len(ROWS) - 1 , -1 , -1) :
-                HEIGHTS[I] = min(HEIGHTS[I] , EDGE if I == len(ROWS) - 1 else HEIGHTS[I + 1] - LINE_H)
-            for HEIGHT , (OLD , (VALUE , TEXT , ANGLE , COLOR)) in zip(HEIGHTS , ROWS) :
-                # as near to the ring as the round edge allows, for a line that is 20 pixels high
-                AWAY = math.sqrt((INNER - 9) ** 2 - (abs(HEIGHT) + 10) ** 2)
-                DOT , BEGIN = X + SIDE * (AWAY - 5) , X + SIDE * (AWAY - 16)
-                self.DRAW.ellipse([(DOT - 5) * SCALE , (Y + HEIGHT - 5) * SCALE , (DOT + 5) * SCALE , (Y + HEIGHT + 5) * SCALE] , fill=COLOR)
+    def RING_TEXT(self , X , Y , RADIUS , THICK , TEXT , START , ANGLE , COLOR) :
+        """Write a text inside its part of the ring : level if it fits, else turned along the part.
+        Returns False if the part is too small."""
+        MIDDLE , INNER = START + ANGLE / 2 , RADIUS - THICK
+        UP = (math.cos(math.radians(MIDDLE)) , math.sin(math.radians(MIDDLE)))
+
+        def FITS(CX , CY , W , H , TURN) :
+            COS , SIN = math.cos(math.radians(TURN)) , math.sin(math.radians(TURN))
+            for A in range(9) :
+                for B in range(5) :
+                    DX , DY = W * (A / 8 - 0.5) , H * (B / 4 - 0.5)
+                    PX , PY = CX + DX * COS - DY * SIN , CY + DX * SIN + DY * COS
+                    FAR = math.hypot(PX , PY)
+                    if not INNER + 6 <= FAR <= RADIUS - 7 :
+                        return False
+                    OFF = abs((math.degrees(math.atan2(PY , PX)) - MIDDLE + 180) % 360 - 180)
+                    # a little away from the edge of the part
+                    if ANGLE < 359 and OFF > ANGLE / 2 - math.degrees(3 / FAR) :
+                        return False
+            return True
+
+        # level if that is not much smaller, else turned
+        for SIZE , LEVEL in [(N , True) for N in (24 , 23 , 22 , 21)] + [(N , False) for N in range(24 , 17 , -1)] + [(N , True) for N in (20 , 19 , 18)] :
+            W , H = self.LENGTH(TEXT , SIZE) + 2 , SIZE * 0.76
+            # a part gets wider to the outside, so a turned text sits near the outer edge
+            AWAY = RADIUS - THICK / 2 if LEVEL else RADIUS - 9 - W / 2
+            CX , CY , TURN = AWAY * UP[0] , AWAY * UP[1] , 0 if LEVEL else (MIDDLE + 90) % 180 - 90
+            if FITS(CX , CY , W , H , TURN) :
+                FONT = self.FONT(SIZE , TEXT)
+                MASK = Image.new("L" , (round(W * SCALE) + 12 , SIZE * 2 * SCALE) , 0)
                 # the middle of the digits, not of the line
-                self.TEXT(BEGIN , Y + HEIGHT + 8 , TEXT , 22 , INK , "rs" if SIDE == 1 else "ls")
-                DONE.append((TEXT , *sorted((X + SIDE * AWAY , BEGIN - SIDE * self.LENGTH(TEXT , 22))) , Y + HEIGHT))
-        return DONE
+                ImageDraw.Draw(MASK).text((MASK.width / 2 , MASK.height / 2 + SIZE * 0.355 * SCALE) , TEXT , font=FONT , fill=255 , anchor="ms" ,
+                    stroke_width=max(1 , round(SIZE * SCALE / 60)) , stroke_fill=255)
+                if TURN :
+                    MASK = MASK.rotate(-TURN , Image.BICUBIC , expand=True)
+                self.IMAGE.paste(COLOR , (round((X + CX) * SCALE - MASK.width / 2) , round((Y + CY) * SCALE - MASK.height / 2)) , MASK)
+                return True
+        return False
 
     def PNG(self) :
         FILE = BytesIO()
@@ -398,9 +398,10 @@ def DEF_DRAW_USAGE(TITLE , DATA , NOW , NOTE="") :
         ZONE = min(LIST_H , 500)
         X , Y = (RING_X1 + WIDTH - PAD) / 2 , LIST_Y + ZONE / 2
         # in the order of the panel, like the columns, so neighbours keep different colors
-        PARTS = C.RING(X , Y , 166 , 32 , [(TOTALS[ID] , COLOR[ID]) for ID , NAME in DATA["nodes"] if TOTALS[ID]] , CARD)
-        # very small parts are only in the list
-        C.RING_LABELS(X , Y , 134 , [(VALUE , DEF_SIZE(VALUE) , ANGLE , PART) for VALUE , ANGLE , PART in PARTS if VALUE / TOTAL >= 0.01])
+        PARTS = C.RING(X , Y , 166 , 100 , [(TOTALS[ID] , COLOR[ID]) for ID , NAME in DATA["nodes"] if TOTALS[ID]] , CARD)
+        # a part that is too small for its text is only in the list
+        for VALUE , START_ANGLE , ANGLE , PART in PARTS :
+            C.RING_TEXT(X , Y , 166 , 100 , DEF_SIZE(VALUE) , START_ANGLE , ANGLE , PAGE if PART != OTHER else INK)
 
     C.TEXT(PAD , HEIGHT - 22 , NOTE if TOTAL else "" , 24 , INK_SOFT)
     C.TEXT(WIDTH - PAD , HEIGHT - 22 , "Tehran time, " + NOW.astimezone(TEHRAN).strftime("%H:%M") , 24 , INK_SOFT , "rs")
