@@ -197,6 +197,26 @@ class DEF_CANVAS :
         else :
             self.DRAW.rounded_rectangle((X1 , Y1 , X2 , Y2) , RADIUS , fill=COLOR , corners=CORNERS)
 
+    def RING(self , X , Y , RADIUS , THICK , PARTS , BACK) :
+        """A donut chart. PARTS : [(value , color)], clockwise from the top"""
+        TOTAL = sum(VALUE for VALUE , COLOR in PARTS)
+        # too thin to be seen, it would only close the gap between its neighbours
+        PARTS = [PART for PART in PARTS if 360 * PART[0] / TOTAL >= 0.7]
+        TOTAL , ANGLE , EDGES = sum(VALUE for VALUE , COLOR in PARTS) , -90 , []
+        BOX = [(X - RADIUS) * SCALE , (Y - RADIUS) * SCALE , (X + RADIUS) * SCALE , (Y + RADIUS) * SCALE]
+        for VALUE , COLOR in PARTS :
+            SIZE = 360 * VALUE / TOTAL
+            self.DRAW.pieslice(BOX , ANGLE , ANGLE + SIZE , fill=COLOR)
+            EDGES.append((ANGLE , SIZE))
+            ANGLE += SIZE
+        # a small gap between the parts, if both are big enough for it
+        for I , (ANGLE , SIZE) in enumerate(EDGES) :
+            if len(EDGES) > 1 and SIZE > 2 and EDGES[I - 1][1] > 2 :
+                END = (X + (RADIUS + 2) * math.cos(math.radians(ANGLE)) , Y + (RADIUS + 2) * math.sin(math.radians(ANGLE)))
+                self.DRAW.line((X * SCALE , Y * SCALE , END[0] * SCALE , END[1] * SCALE) , fill=BACK , width=3 * SCALE)
+        INNER = RADIUS - THICK
+        self.DRAW.ellipse([(X - INNER) * SCALE , (Y - INNER) * SCALE , (X + INNER) * SCALE , (Y + INNER) * SCALE] , fill=BACK)
+
     def PNG(self) :
         FILE = BytesIO()
         self.IMAGE.resize((WIDTH , self.IMAGE.height // SCALE) , Image.LANCZOS).save(FILE , "PNG")
@@ -236,7 +256,9 @@ def DEF_DRAW_USAGE(TITLE , DATA , NOW , NOTE="") :
     TILES_Y = 176
     CHART_Y = TILES_Y + 156 + GAP
     LIST_Y = CHART_Y + 500 + GAP
-    LIST_H = (32 + 78 * len(USED) + (52 if IDLE else 8)) if USED else 0
+    # the list on the left, the donut chart on the right
+    LIST_X2 , RING_X1 = PAD + 612 , PAD + 612 + GAP
+    LIST_H = max(32 + 78 * len(USED) + (52 if IDLE else 8) , 372) if USED else 0
     HEIGHT = LIST_Y + LIST_H + (GAP if USED else 0) + 44
     C = DEF_CANVAS(HEIGHT)
 
@@ -315,21 +337,30 @@ def DEF_DRAW_USAGE(TITLE , DATA , NOW , NOTE="") :
 
     # nodes
     if USED :
-        C.BOX(PAD , LIST_Y , WIDTH - PAD , LIST_Y + LIST_H , CARD , 20)
+        C.BOX(PAD , LIST_Y , LIST_X2 , LIST_Y + LIST_H , CARD , 20)
+        X1 , X2 = PAD + IN + 40 , LIST_X2 - IN
         Y = LIST_Y + 26
         for VALUE , ID , NAME in USED :
             SHARE = VALUE / TOTAL * 100
             C.BOX(PAD + IN , Y + 10 , PAD + IN + 22 , Y + 32 , COLOR[ID] , 6)
             PERCENT = f"{SHARE:.0f}%" if SHARE >= 1 else "<1%"
-            C.TEXT(WIDTH - PAD - IN , Y + 32 , PERCENT , 30 , INK_SOFT , "rs")
-            C.TEXT(WIDTH - PAD - IN - 96 , Y + 32 , DEF_SIZE(VALUE) , 32 , INK , "rs" , True)
-            C.TEXT(PAD + IN + 40 , Y + 32 , C.FIT(NAME , 32 , 560) , 32)
-            X1 , X2 = PAD + IN + 40 , WIDTH - PAD - IN
+            C.TEXT(X2 , Y + 32 , PERCENT , 30 , INK_SOFT , "rs")
+            SIZE = DEF_SIZE(VALUE)
+            C.TEXT(X2 - 88 , Y + 32 , SIZE , 32 , INK , "rs" , True)
+            C.TEXT(X1 , Y + 32 , C.FIT(NAME , 32 , X2 - 88 - C.LENGTH(SIZE , 32) - 20 - X1) , 32)
             C.BOX(X1 , Y + 48 , X2 , Y + 56 , LINE , 4)
             C.BOX(X1 , Y + 48 , X1 + max((X2 - X1) * VALUE / TOTAL , 8) , Y + 56 , COLOR[ID] , 4)
             Y += 78
         if IDLE :
-            C.TEXT(PAD + IN + 40 , Y + 24 , C.FIT("No usage: " + ", ".join(IDLE) , 26 , WIDTH - 2 * PAD - 2 * IN - 40) , 26 , INK_SOFT)
+            C.TEXT(X1 , Y + 24 , C.FIT("No usage: " + ", ".join(IDLE) , 26 , X2 - X1) , 26 , INK_SOFT)
+
+        C.BOX(RING_X1 , LIST_Y , WIDTH - PAD , LIST_Y + LIST_H , CARD , 20)
+        X , Y = (RING_X1 + WIDTH - PAD) / 2 , LIST_Y + min(LIST_H , 500) / 2
+        # in the order of the panel, like the columns, so neighbours keep different colors
+        C.RING(X , Y , 156 , 52 , [(TOTALS[ID] , COLOR[ID]) for ID , NAME in DATA["nodes"] if TOTALS[ID]] , CARD)
+        VALUE , ID , NAME = USED[0]
+        C.TEXT(X , Y + 10 , f"{VALUE / TOTAL * 100:.0f}%" , 52 , INK , "ms" , True)
+        C.TEXT(X , Y + 48 , C.FIT(NAME , 26 , 170) , 26 , INK_SOFT , "ms")
 
     C.TEXT(PAD , HEIGHT - 22 , NOTE if TOTAL else "" , 24 , INK_SOFT)
     C.TEXT(WIDTH - PAD , HEIGHT - 22 , "Tehran time, " + NOW.astimezone(TEHRAN).strftime("%H:%M") , 24 , INK_SOFT , "rs")
